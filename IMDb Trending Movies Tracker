@@ -1,0 +1,51 @@
+import requests
+from bs4 import BeautifulSoup
+import pandas as pd
+import os
+from datetime import datetime
+CSV_FILE = "imdb_trending.csv"
+LOG_FILE = "ranking_changes.txt"
+def scrape_imdb_top_movies():
+    """Scrape IMDb Most Popular Movies"""
+    url = "https://www.imdb.com/chart/moviemeter/"
+    headers = {"User-Agent": "Mozilla/5.0"}
+    response = requests.get(url, headers=headers)
+    soup = BeautifulSoup(response.text, "html.parser")
+    movies = soup.select("ul.ipc-metadata-list li.ipc-metadata-list-summary-item")
+    data = []
+    for rank, movie in enumerate(movies[:10], start=1):  # Top 10 movies
+        title_tag = movie.select_one("h3")
+        title = title_tag.text.strip() if title_tag else "N/A"
+        rating_tag = movie.select_one("span.ipc-rating-star--rating")
+        rating = rating_tag.text.strip() if rating_tag else "N/A"
+        data.append({"Rank": rank, "Title": title, "Rating": rating})
+    df = pd.DataFrame(data)
+    return df
+def compare_and_log_changes(new_df):
+    """Compare old and new data and log ranking updates."""
+    if not os.path.exists(CSV_FILE):
+        new_df.to_csv(CSV_FILE, index=False)
+        with open(LOG_FILE, "a", encoding="utf-8") as f:
+            f.write(f"[{datetime.now()}] Initial data created.\n")
+        print(" Initial IMDb data saved.")
+        return
+    old_df = pd.read_csv(CSV_FILE)
+    merged = pd.merge(old_df, new_df, on="Title", how="outer", suffixes=("_old", "_new"))
+    with open(LOG_FILE, "a", encoding="utf-8") as f:
+        f.write(f"\n[{datetime.now()}] Ranking update:\n")
+        for _, row in merged.iterrows():
+            if pd.isna(row["Rank_old"]):
+                f.write(f" New Entry: {row['Title']} (Rank {row['Rank_new']})\n")
+            elif pd.isna(row["Rank_new"]):
+                f.write(f" Removed: {row['Title']}\n")
+            elif row["Rank_old"] != row["Rank_new"]:
+                f.write(f" {row['Title']}: moved from {row['Rank_old']} → {row['Rank_new']}\n")
+    new_df.to_csv(CSV_FILE, index=False)
+    print(" IMDb data compared and updated successfully.")
+def main():
+    print(f"[{datetime.now()}] Running IMDb Trending Movies Tracker...")
+    df = scrape_imdb_top_movies()
+    compare_and_log_changes(df)
+    print(" Task completed successfully! Check imdb_trending.csv and ranking_changes.txt\n")
+if __name__ == "__main__":
+    main()
